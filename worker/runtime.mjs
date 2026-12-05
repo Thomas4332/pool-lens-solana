@@ -1,11 +1,8 @@
 const CACHE_TTL=120;
-let requestInFlight=null;
+let requestInFlight=null, lastResponse=null;
 async function api(request,env,ctx){
  if(!env.COINGECKO_API_KEY)return Response.json({error:'Data source not configured'},{status:503});
- const storage=globalThis.caches?.default;
- const cacheRequest=new Request(new URL('/api/pools',request.url));
- const cached=await storage?.match(cacheRequest);
- if(cached)return cached;
+ if(lastResponse && Date.now()-lastResponse.received < CACHE_TTL*1000) return Response.json(lastResponse,{headers:{'cache-control':'public, max-age=60'}});
  if(!requestInFlight){
   requestInFlight=(async()=>{
    const url=new URL('https://pro-api.coingecko.com/api/v3/onchain/networks/solana/trending_pools');
@@ -13,13 +10,12 @@ async function api(request,env,ctx){
    const r=await fetch(url,{headers:{Accept:'application/json','x-cg-pro-api-key':env.COINGECKO_API_KEY},redirect:'error',signal:AbortSignal.timeout(8500)});
    if(!r.ok)throw Error('Source unavailable');
    const data=await r.json();if(!Array.isArray(data?.data)||!data.data.length)throw Error('Invalid data');
-   return {data,received:Date.now()};
+   lastResponse={data,received:Date.now()};return lastResponse;
   })().finally(()=>{requestInFlight=null});
  }
  try{
   const body=await requestInFlight;
   const res=Response.json(body,{headers:{'cache-control':'public, max-age='+CACHE_TTL,'x-content-type-options':'nosniff'}});
-  if(storage)ctx.waitUntil(storage.put(cacheRequest,res.clone()).catch(()=>{}));
   return res;
  }catch{return Response.json({error:'Data provider not available'},{status:502});}
 }
