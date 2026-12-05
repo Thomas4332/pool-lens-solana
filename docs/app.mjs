@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const NS='http://www.w3.org/2000/svg';
 const official=document.querySelector('meta[name=pool-source]')?.content==='/api/pools';
 if(official){$('source-credit').textContent='Powered by CoinGecko API';$('source-credit').href='https://www.coingecko.com/en/api'}
-const source=official?'/api/pools':'https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?include=base_token,quote_token,dex';
+const publicSource='https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?include=base_token,quote_token,dex';
 const cacheKey=official?'pool-lens-coingecko-v1':'pool-lens-public-v1';
 const short=new Intl.NumberFormat('pt-BR',{notation:'compact',maximumFractionDigits:1});
 const currency=v=>Number.isFinite(v)?'US$ '+short.format(v):'—';
@@ -50,7 +50,9 @@ function render(){
  chart(data);selectPane();
 }
 function pick(address){selected=address;render()}
-function show(data,stamp,stale){
+function show(data,stamp,stale,label){
+ $('source-credit').textContent=label==='coingecko'?'Powered by CoinGecko API':'On-chain data provided by GeckoTerminal';
+ $('source-credit').href=label==='coingecko'?'https://www.coingecko.com/en/api':'https://www.geckoterminal.com';
  pools=normalize(data); if(!pools.length)throw Error('Não há pools na resposta.');
  const m=metrics(pools);
  $('count').textContent=integer(m.count);$('concentration').textContent=m.concentration===null?'—':m.concentration.toLocaleString('pt-BR',{style:'percent',maximumFractionDigits:1});$('median').textContent=multiple(m.median);
@@ -59,9 +61,18 @@ function show(data,stamp,stale){
 }
 async function refresh(){
  $('refresh').disabled=true;$('status').textContent='Buscando dados públicos…';
- try{const r=await fetch(source,{signal:AbortSignal.timeout(11000),headers:{Accept:'application/json'}});
-  if(!r.ok)throw Error(r.status);const value=await r.json(), data=official?value.data:value, t=official?value.received:Date.now();show(data,t,false);try{localStorage.setItem(cacheKey,JSON.stringify({data,t}))}catch{}
- }catch{try{const previous=JSON.parse(localStorage.getItem(cacheKey)||'null');if(!previous)throw Error();show(previous.data,previous.t,true)}
+ try{
+  const sources=official?[['/api/pools','coingecko'],[publicSource,'geckoterminal']]:[[publicSource,'geckoterminal']];
+  let done=false;
+  for(const [url,label] of sources)try{
+   const r=await fetch(url,{signal:AbortSignal.timeout(9500),headers:{Accept:'application/json'}});
+   if(!r.ok)continue;
+   const value=await r.json(),data=label==='coingecko'?value.data:value,t=label==='coingecko'?value.received:Date.now();
+   show(data,t,false,label);try{localStorage.setItem(cacheKey,JSON.stringify({data,t,label}))}catch{}
+   done=true;break;
+  }catch{}
+  if(!done)throw Error('Data unavailable');
+ }catch{try{const previous=JSON.parse(localStorage.getItem(cacheKey)||'null');if(!previous)throw Error();show(previous.data,previous.t,true,previous.label)}
  catch{$('status').textContent='Não foi possível buscar os dados agora.';render()}}
  finally{$('refresh').disabled=false}
 }
