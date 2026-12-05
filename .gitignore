@@ -1,0 +1,6 @@
+.env
+.env.*
+!.env.example
+*.tmp
+
+worker/index.js
